@@ -1,5 +1,7 @@
 # The Clubbox
 
+**Note (December 2026, mod version 0.1.16-alpha):** at the time of this update, the Clubbox is closed and unavailable in the game. This guide describes how it worked when it was open, and I'll update it if things change when it comes back.
+
 The Clubbox is a limited-time event that comes back every so often. Club manager Autotuna (voiced by T-Pain) asks you to build up Hype for a band of monsters, called an Act, by turning in Clubbox Tickets. The more Hype you build, the more rewards you unlock: new performers, costumes, stage decorations, eggs and more. Each round lasts about 16 days.
 
 Almost everything in the Clubbox is a picture, so this guide explains what's on each screen and how the mod reads it. The numbers come from my own first round (the LVX LVMENZ act, on Plant Island). Other acts have different performers and rewards, and Big Blue Bubble can change things in an update, so if something here doesn't match what you hear, let me know.

@@ -412,16 +412,17 @@ static int JEODE_CALL j_a11y_update_version(void *L)
    [audio] pan_strength in settings.ini, re-read every 10 s (default 1):
    0 = the game's own panning, 1 = full left/right 1.5 units out.
    Ctrl+Shift+S cycles presets, Ctrl+Shift+Left/Right step by 0.25.
-   Installed only if the vftable slot points at the expected code.
+   Game updates move the code (5.7.4: RVA 0x226b60, 5.7.6: 0x2a5640), so it
+   is found by its bytes at launch (find_pan_code): setPosition's start, the
+   call to the inner pan function, and in that function the load of the
+   SoundEngine pointer followed by its listener / units reads. Installed only
+   if all of them match exactly.
    --------------------------------------------------------------------------- */
-#define AUD_ENGINE_RVA_574      0x14f71bcu
-#define AUD_CHANSOFT_VT_RVA_574 0xd7a070u
-#define AUD_SETPOS_RVA_574      0x226b60u
 
 typedef void (__fastcall *chan_setpos_t)(void *self, void *edx, float x, float y, float z);
 static chan_setpos_t g_chanSetPos = NULL;
 static volatile LONG g_panStrengthX100 = 0;      /* pan_strength * 100 */
-static uintptr_t g_exeBase = 0;
+static char **g_engPtr = NULL;                  /* where the SoundEngine pointer lives */
 static struct {
     CRITICAL_SECTION cs;
     long calls, panned;
@@ -441,7 +442,7 @@ static void __fastcall hk_chan_setpos(void *self, void *edx, float x, float y, f
     g_chanSetPos(self, edx, x, y, z);
     InterlockedIncrement(&g_pan.calls);
     strength = g_panStrengthX100 / 100.0f;
-    eng = *(char **)(g_exeBase + AUD_ENGINE_RVA_574);
+    eng = *g_engPtr;
     if (!eng) return;
     units = *(float *)(eng + 0x84);
     if (units <= 0.0f) return;
@@ -491,16 +492,56 @@ static void pan_read_setting(void)
     InterlockedExchange(&g_panStrengthX100, (LONG)(v * 100.0f + 0.5f));
 }
 
+/* Find SoundChannelSoftware::setPosition in the game's code section:
+     55 8B EC 56 8B F1 6A FF FF 76 10 FF 15 <iat>     push ebp ... WaitForSingleObject
+     F3 0F 10 5D 10 8B CE F3 0F 10 55 0C F3 0F 10 4D 08 E8 <rel32>   load x,y,z; call pan
+   and in the pan function, at +0x1e:
+     A1 <SoundEngine**> F3 0F 5C 48 78 F3 0F 10 80 84 00 00 00     listener x, units
+   Returns setPosition, and the SoundEngine pointer's address in *eng. */
+static void *find_pan_code(char ***eng)
+{
+    static const unsigned char A[] = { 0x55,0x8B,0xEC,0x56,0x8B,0xF1,0x6A,0xFF,0xFF,0x76,0x10,0xFF,0x15 };
+    static const unsigned char B[] = { 0xF3,0x0F,0x10,0x5D,0x10,0x8B,0xCE,0xF3,0x0F,0x10,0x55,0x0C,0xF3,0x0F,0x10,0x4D,0x08,0xE8 };
+    static const unsigned char C[] = { 0xF3,0x0F,0x5C,0x48,0x78,0xF3,0x0F,0x10,0x80,0x84,0x00,0x00,0x00 };
+    unsigned char *base = (unsigned char *)GetModuleHandleA(NULL);
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    unsigned char *lo = NULL, *hi = NULL, *p, *found = NULL;
+    int i, hits = 0;
+    for (i = 0; i < nt->FileHeader.NumberOfSections; i++)
+        if (sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+            lo = base + sec[i].VirtualAddress;
+            hi = lo + sec[i].Misc.VirtualSize;
+            break;
+        }
+    if (!lo) return NULL;
+    for (p = lo; p + sizeof A + 4 + sizeof B + 4 < hi; p++) {
+        unsigned char *inner;
+        if (p[0] != 0x55 || memcmp(p, A, sizeof A) != 0) continue;
+        if (memcmp(p + sizeof A + 4, B, sizeof B) != 0) continue;
+        inner = p + sizeof A + 4 + sizeof B + 4 + *(int *)(p + sizeof A + 4 + sizeof B);
+        if (inner < lo || inner + 0x30 > hi) continue;
+        if (inner[0x1e] != 0xA1 || memcmp(inner + 0x23, C, sizeof C) != 0) continue;
+        hits++;
+        found = p;
+        *eng = *(char ***)(inner + 0x1f);
+    }
+    if (hits != 1) { A11Y_Log("pan hook: setPosition pattern found %d times, not installing", hits); return NULL; }
+    return found;
+}
+
 static void install_pan_hook(void)
 {
-    uintptr_t base = (uintptr_t)GetModuleHandleA(NULL);
-    static const unsigned char PROLOGUE[] = { 0x55,0x8B,0xEC,0x56,0x8B,0xF1,0x6A,0xFF,0xFF,0x76,0x10,0xFF,0x15 };
-    void **vt = (void **)(base + AUD_CHANSOFT_VT_RVA_574);
-    void *fn = (void *)(base + AUD_SETPOS_RVA_574);
+    char **eng = NULL;
+    void *fn = find_pan_code(&eng);
     MH_STATUS st;
-    g_exeBase = base;
-    if (IsBadReadPtr(vt, 12) || vt[2] != fn) { A11Y_Log("pan hook: channel vftable not as in 5.7.4, not installing"); return; }
-    if (memcmp(fn, PROLOGUE, sizeof PROLOGUE) != 0) { A11Y_Log("pan hook: setPosition code differs, not installing"); return; }
+    if (!fn) return;
+    if (IsBadReadPtr(eng, sizeof *eng)) { A11Y_Log("pan hook: SoundEngine pointer unreadable, not installing"); return; }
+    g_engPtr = eng;
+    A11Y_Log("pan hook: setPosition at RVA 0x%lx, SoundEngine at RVA 0x%lx",
+             (unsigned long)((char *)fn - (char *)GetModuleHandleA(NULL)),
+             (unsigned long)((char *)eng - (char *)GetModuleHandleA(NULL)));
     InitializeCriticalSection(&g_pan.cs);
     g_pan.dxMin = 1e9f; g_pan.dxMax = -1e9f;
     pan_read_setting();
@@ -553,7 +594,7 @@ static void audio_log_summary(void)
     if (!g_chanSetPos) return;
     pan_read_setting();
     if (g_panStrengthX100 != before) A11Y_Log("pan: pan_strength now %ld/100", g_panStrengthX100);
-    eng = *(char **)(g_exeBase + AUD_ENGINE_RVA_574);
+    eng = *g_engPtr;
     EnterCriticalSection(&g_pan.cs);
     if (eng && !IsBadReadPtr(eng + 0x78, 16))
         A11Y_Log("pan: listener (%ld, %ld, %ld), units %ld; %ld position calls, %ld re-panned; offsets %ld to %ld [hundredths]",

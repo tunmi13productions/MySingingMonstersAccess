@@ -656,6 +656,12 @@ local function socialLabel(el, name)
     if sprite == "button_hide_hud" then return "Hide menus (view mode)", true end
     local p = parentOf(el)
     local pn = p and elementName(p)
+    -- Hotel OCCUPANTS rows (monster0...): name first, then "level 10".
+    if pn == "HotelEntries" and name:find("^monster%d+$") then
+        local who = elementText(findNamed(el, "NameFrame", 1))
+        local lvl = elementText(findNamed(el, "LevelFrame", 1))
+        if who then return who .. (lvl and (", " .. lvl:gsub("^Level", "level")) or ""), true end
+    end
     -- HUD: the Clubbox and Sticker book buttons are pictures (an inner
     -- "Button" with a timer / count); name them from their holder.
     if name == "Button" and pn == "ClubboxButton" then
@@ -1155,8 +1161,12 @@ local function withGoalContext(el, label)
     local row = goalRow(el)
     if not row then return label end
     local desc = FRIENDLY.__goalDesc(row)
+    -- "Collect: Place a Pango. Reward: 5 XP". The "Show me" arrow isn't
+    -- named: Enter on a goal shows it anyway.
     local out = label
-    if desc and not label:find(desc, 1, true) then out = out .. ": " .. desc end
+    if desc and not label:find(desc, 1, true) then
+        out = (label == "Show me") and desc or (label .. ": " .. desc)
+    end
     -- Progress ("2/5") under the Collect spot, while the goal isn't done.
     local prog = findNamed(row, "Progress", 1)
     if prog and isVisible(prog) then
@@ -2905,6 +2915,26 @@ function FRIENDLY.__monsterBarLabel(el)
         return nil
     end
     return nil
+end
+-- After pressing FEED: say the count the game has now (navActivate waits a
+-- moment first). A level-up is left to menuState.levelWatch.
+function FRIENDLY.__feedSay(uid, lvl0)
+    if not uid or uid == 0 then return end
+    local fed, lvl, n = nil, nil, nil
+    pcall(function()
+        local ent = game.GetMonster(uid)
+        fed, lvl = ent:timesFed(), ent:level()
+    end)
+    if not fed or not lvl then return end
+    if lvl0 and lvl > lvl0 then return end
+    pcall(function() n = tonumber(game.objectFoodRequired()) end)
+    local text = "Fed " .. tostring(fed) .. " of 4 towards level " .. tostring(lvl + 1)
+    if n then text = text .. ", " .. FRIENDLY.__commas(n) .. " food" end
+    if not FRIENDLY.__feedLogged then
+        FRIENDLY.__feedLogged = true
+        a11y_log("[feed] fresh count after FEED: " .. text)
+    end
+    say(text, false)
 end
 -- UPGRADE on a selected building's bar: the price the bar shows as a coloured
 -- number (template_upgradecost.xml: game.structureUpgradeCost/Currency/Sale).
@@ -5421,6 +5451,7 @@ local function watchPlacing()
         placeAt.t = -100                 -- new placement: centre the camera on first move
         menuState.cur = nil
         later(0.3, function()
+            if menuState.checkingIn and clock() - menuState.checkingIn < 3 then return end
             -- The game's side sliders while moving: a monster's volume
             -- (volume_popup) or a decoration's size (scale_popup).
             local extra = ""
@@ -5865,6 +5896,19 @@ local function navContext()
                 { "Tap " .. name, tapSelected },
                 { "Deselect " .. name, deselect },
             }
+            -- A monster on your island with a Hotel: the game's CHECK IN sits
+            -- behind MOVE, where Tab only describes the spot. nav.checkIn
+            -- presses MOVE then CHECK IN.
+            local hotel = nil
+            if not FRIENDLY.__visiting() then
+                pcall(function()
+                    if game.selectedObjIsMonster() and tonumber(game.maxHotelBeds()) > 0 then
+                        hotel = "Check in to Hotel, " .. tonumber(game.hotelBedsUsed()) .. " of "
+                            .. tonumber(game.maxHotelBeds()) .. " beds used"
+                    end
+                end)
+            end
+            if hotel then table.insert(virtual, 1, { hotel, function() nav.checkIn() end }) end
             -- Its bar (Info, Sell, Move...) plus a Decoration Size / Show Grid panel.
             local roots = {}
             if cb then roots[#roots + 1] = cb end
@@ -5920,6 +5964,21 @@ local function navContext()
         local m = menus[bestKey]
         local own = bestKey and not (m and m.panel) and findNamed(best, bestKey, 6)
         if own and isVisible(own) then best = own end
+        -- A monster's or building's INFO screen keeps Sell and Feed on the
+        -- context bar at the bottom (contextbar_def.bin MONSTER_INFO), not in
+        -- the screen itself: list that bar after the screen's own buttons.
+        -- The Hotel's OCCUPANTS and the Storage's CONTENTS do the same: CLOSE,
+        -- and after picking a row, PLACE and SELL, are on the bar.
+        if bestKey and (bestKey:find("^object_info") or bestKey == "hotel_list" or bestKey == "storage_list") then
+            local cb = liveMenu("contextbar")
+            if cb then
+                if not FRIENDLY.__infoBarLogged then
+                    FRIENDLY.__infoBarLogged = true
+                    a11y_log("[infobar] context bar added to " .. bestKey .. " Tab list")
+                end
+                return { best, cb }, "popup:" .. bestKey, {}
+            end
+        end
         return { best }, "popup:" .. bestKey, {}
     end
     local top = popupStack[#popupStack]
@@ -6095,6 +6154,90 @@ local function pressElement(el)
     local ok2, err2 = pcall(function() el["Touch"]:DoStoredScript("onTouchUp") end)
     if not ok2 then a11y_log("[nav] DoStoredScript failed: " .. tostring(err2)) end
     return ok2
+end
+
+-- Check the selected monster in to the Hotel the game's way: MOVE, then the
+-- move bar's CHECK IN (btn_storage, ContextBar.storage_object). When the game
+-- refuses (Hotel full, tutorial...) it shows its own message on that press.
+-- Buttons are looked up fresh each time (manager:getButton), never kept.
+function nav.checkIn()
+    later(0.05, function()
+        local name = selectedName() or "Monster"
+        local mv = nil; pcall(function() mv = manager:getButton("btn_move") end)
+        if not mv then
+            a11y_log("[hotel] no MOVE button, context=" .. barContext())
+            say("MOVE isn't available for " .. name .. ", so it can't be checked in", true)
+            return
+        end
+        local before = nil; pcall(function() before = game.getMonstersInHotel():size() end)
+        menuState.checkingIn = clock()           -- keeps the "Placing..." line quiet
+        if not pressElement(mv) then say("Could not press MOVE", true) return end
+        local tries = 0
+        local function step()
+            tries = tries + 1
+            local ctx = barContext()
+            local btn = nil
+            if ctx:find("MOVE") then pcall(function() btn = manager:getButton("btn_storage") end) end
+            if not btn or not isVisible(btn) then
+                if tries < 10 then later(0.1, step) return end
+                a11y_log("[hotel] no CHECK IN button, context=" .. ctx)
+                if placing() then cancelPlacement() end
+                say("There's no CHECK IN button for " .. name, false)
+                return
+            end
+            -- Found it: press it once the bar has settled.
+            later(0.4, function()
+                local b = nil; pcall(function() b = manager:getButton("btn_storage") end)
+                if not b then a11y_log("[hotel] CHECK IN button gone before the press") return end
+                a11y_log("[hotel] pressing CHECK IN for " .. name .. ", context=" .. barContext() .. ", hotel had " .. tostring(before))
+                pressElement(b)
+                local function result(how, final)
+                    local after = nil; pcall(function() after = game.getMonstersInHotel():size() end)
+                    local still = placing()
+                    local top = tostring(currentPopupName())
+                    a11y_log("[hotel] after " .. how .. ": hotel " .. tostring(before) .. " -> " .. tostring(after)
+                        .. ", context=" .. barContext() .. ", placing=" .. tostring(still) .. ", popup=" .. top)
+                    if before and after and after > before then
+                        if still then
+                            closeGridPopup()
+                            pcall(function() manager:setContext(manager:getDefaultContext()) end)
+                        end
+                        say(name .. " checked in to the Hotel", true)
+                        return true
+                    end
+                    if final and still and not popupOpen() then
+                        say("Still moving " .. name .. ". Enter places it, Escape cancels.", false)
+                    end
+                    -- The game answered with its own message (Hotel full...).
+                    if still and popupOpen() and not menuState.sidePanels[top] then return true end
+                    return not still
+                end
+                later(0.6, function()
+                    if result("button press", false) then return end
+                    -- The press did nothing: run what the button runs
+                    -- (ContextBar.storage_object), with the game's own checks.
+                    local why = nil
+                    pcall(function()
+                        local id = game.selectedMonsterId()
+                        if game.disableCheckInButton() then why = "the game doesn't allow checking in right now"
+                        elseif game.isSelectedObjectInStorage() then why = "it's already checked in"
+                        elseif game.monsterBeingSynthesized(id) then why = "it's being synthesized"
+                        elseif game.isMonsterSoulLinked(id) then why = "it's soul linked" end
+                    end)
+                    if why then
+                        a11y_log("[hotel] not calling putSelectedObjectInStorage: " .. why)
+                        say("Can't check in " .. name .. ": " .. why .. ". Escape cancels moving.", true)
+                        return
+                    end
+                    local ok, err = pcall(function() game.putSelectedObjectInStorage() end)
+                    a11y_log("[hotel] putSelectedObjectInStorage ok=" .. tostring(ok) .. " " .. tostring(err))
+                    closeGridPopup()
+                    later(0.6, function() result("direct call", true) end)
+                end)
+            end)
+        end
+        later(0.2, step)
+    end)
 end
 
 -- Enter is also the game's own confirm key: buttons mapped to it (Yes, OK)
@@ -6531,6 +6674,17 @@ local function navActivate()
             FRIENDLY.__lockKeys(label, 8)
         end
     end
+    -- FEED: the label was read before this feed counted, so it lagged one
+    -- behind ("2 of 4" after the third feed). Read the count fresh instead.
+    local feedFn = nil; pcall(function() feedFn = el("FunctionName"):GetString() end)
+    if feedFn == "feed_monster" then
+        local uid, lvl0 = nil, nil
+        pcall(function() uid = game.selectedMonsterId() end)
+        pcall(function() lvl0 = game.GetMonster(uid):level() end)
+        if not pressElement(el) then say("Could not activate " .. label, true) return end
+        later(0.3, function() FRIENDLY.__feedSay(uid, lvl0) end)
+        return
+    end
     if pressElement(el) then say(label, false) else say("Could not activate " .. label, true) end
     if breedRow then later(0.4, nav.breedingStatus) end
     if isle then later(0.5, nav.mapInfo) end
@@ -6657,6 +6811,18 @@ local function doBack()
             a11y_log("[back] pressing " .. tostring(elementName(el)) .. " (" .. tostring(label) .. ")")
             if pressElement(el) then say(label ~= "" and label or "Back", true) return end
         end
+    end
+    -- The Hotel / Storage lists sit over their selected building: deselecting
+    -- it would leave the list open with no CLOSE. Do what CLOSE does instead
+    -- (ContextBar close_hotel / close_storage: back to the island's bar, pop).
+    local list = currentPopupName()
+    if list == "hotel_list" or list == "storage_list" then
+        a11y_log("[back] no CLOSE found, closing " .. list .. " directly")
+        if list == "hotel_list" then pcall(function() game.setSelectedHotelMonsterID("-1") end) end
+        pcall(function() manager:setContext(manager:getDefaultContext()) end)
+        pcall(game.popPopUp)
+        say("Closed", true)
+        return
     end
     if objectSelected() then deselect() return end
     if onScreen then
@@ -7470,6 +7636,39 @@ local function probeStatus()
     for _, f in ipairs({ "bakeryTime", "timeLeftToBake", "timeLeftToBreed", "timeLeftToHatchEgg", "eggReadyToHatch",
                          "isBreedingFinished", "timeLeftToBuild", "timeLeftToDestoryObstacle", "monsterEarnings" }) do
         probeCall("game." .. f .. "()", function() return game[f]() end)
+    end
+    -- On the Goals screen: what each open goal stores, to find which island
+    -- it belongs to (the text alone often doesn't say). Dump only.
+    if liveMenu("goals") then
+        a11y_log("  -- goals --")
+        probeCall("island", function() return game.getActiveIslandName() end)
+        pcall(function()
+            local qs = game.quests(2)
+            local level = game.playerLevel()
+            for i = 0, qs:size() - 1 do
+                local q = qs[i]
+                local vis = false; pcall(function() vis = q:isVisible(level) and true or false end)
+                if vis then
+                    local d = nil; pcall(function() d = q:getDescription() end)
+                    a11y_log("  quest " .. i .. ": " .. tostring(questText(q, d)))
+                    probeCall("getName", function() return q:getName() end)
+                    probeCall("getId / getDataId", function() return tostring(q:getId()) .. " / " .. tostring(q:getDataId()) end)
+                    probeCall("isComplete", function() return q:isComplete() end)
+                    probeCall("associatedMonsterType", function() return q:associatedMonsterType() end)
+                    probeCall("image / sheet", function() return tostring(q:getImage()) .. " / " .. tostring(q:getSheet()) end)
+                    probeCall("tags", function()
+                        local t = q:getTags()
+                        local s = tostring(t)
+                        pcall(function()
+                            local parts = {}
+                            for j = 0, t:size() - 1 do parts[#parts + 1] = tostring(t[j]) end
+                            s = s .. " [" .. table.concat(parts, ", ") .. "]"
+                        end)
+                        return s
+                    end)
+                end
+            end
+        end)
     end
     a11y_log("-- STATUS PROBE end --")
 end

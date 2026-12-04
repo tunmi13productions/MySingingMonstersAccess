@@ -2,6 +2,23 @@
 
 What changed in each version of My Singing Monsters Access, newest first. Changes that are done but not yet in a release are listed under Unreleased.
 
+## 0.1.16-alpha - 2026-12-03
+
+### Added
+
+- Check a monster in to the Humble Hotel: select the monster and Tab to "Check in to Hotel", which also says how many beds are used. It presses the game's own MOVE and CHECK IN for you.
+- Check monsters out of the Humble Hotel: in OCCUPANTS, pick a monster ("Bob, level 10"), then Tab to PLACE (or SELL). The Storage's CONTENTS list reaches its PLACE and SELL buttons the same way.
+
+### Improved
+
+- Goals no longer start with "Show me"; you hear the goal and its reward straight away, and Enter still shows you where to do it.
+
+### Fixed
+
+- Wider stereo for monsters works again after the game's 5.7.6 update. The mod now finds the game's sound code itself, so later game updates are less likely to break it.
+- On a monster's or building's INFO screen, Tab now reaches the game's bottom bar too, so you can SELL (and FEED) from there.
+- Pressing FEED now says the right count; it used to say one feed behind, for example "2 of 4" after the third feed. On the fourth feed you hear the level-up instead.
+
 ## 0.1.15-alpha - 2026-11-23
 
 ### Added

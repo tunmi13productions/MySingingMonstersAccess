@@ -2,6 +2,16 @@
 
 What changed in each version of My Singing Monsters Access, newest first. Changes that are done but not yet in a release are listed under Unreleased.
 
+## 0.1.17-alpha - 2026-12-10
+
+### Improved
+
+- The TRIBAL screen on Tribal Island names each tribe: "Visit Bob's Tribe, invitation, level 49, 12 members" and "Join Bob's Tribe". It says which tab is showing and which page you're on when it opens, and the page arrows, "Join a friend's tribe", "Join a random tribe" and "Create a tribe" have names. This is only part of Tribal Island: I haven't been in a tribe yet, so the My Tribe tab (your tribe's members, Invite and Leave) and the tribe's own island are untested and may still be hard to use. If you're in a tribe, a UI dump (Control+Shift+D) from those screens would help a lot.
+
+### Fixed
+
+- Screens added or changed by the game's December 9 update work with the mod again. For example, Tab on the Yool's Seasonal Event popup used to say "Nothing to navigate in this dialog" and now reaches GO NOW. Running update.bat rebuilds the mod's screen hooks from your updated game. If a new screen ever goes silent after a game update, running update.bat again usually fixes it.
+
 ## 0.1.16-alpha - 2026-12-03
 
 ### Added

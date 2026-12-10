@@ -1,6 +1,6 @@
 # The Clubbox
 
-**Note (December 2026, mod version 0.1.16-alpha):** at the time of this update, the Clubbox is closed and unavailable in the game. This guide describes how it worked when it was open, and I'll update it if things change when it comes back.
+**Note (December 2026):** the Clubbox is open again, with a new act, Albuquirky! featuring Alcordion. The steps below come from my first round, so if anything sounds different this time, let me know.
 
 The Clubbox is a limited-time event that comes back every so often. Club manager Autotuna (voiced by T-Pain) asks you to build up Hype for a band of monsters, called an Act, by turning in Clubbox Tickets. The more Hype you build, the more rewards you unlock: new performers, costumes, stage decorations, eggs and more. Each round lasts about 16 days.
 

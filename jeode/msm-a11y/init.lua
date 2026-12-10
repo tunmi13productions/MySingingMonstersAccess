@@ -1063,6 +1063,51 @@ local function socialLabel(el, name)
         parts[#parts + 1] = comp(p, "IslandName")
         return table.concat(parts, ", "), true
     end
+    -- Tribal screen rows (template_tribalentry / template_toptribalentry):
+    -- Visit sits in a "hack" child, Join on the row. Name both after the tribe.
+    if name == "VisitButton" or name == "JoinButton" then
+        local row = (pn == "hack") and parentOf(p) or p
+        local rn = row and elementName(row)
+        local top = rn and rn:find("^toptribeentry%d") ~= nil
+        if rn and (top or rn:find("^tribeentry%d")) then
+            local tribe, lvl, members, invited, rank, cancel = nil, nil, nil, false, nil, false
+            pcall(function() tribe = cleanText(row("DisplayName"):GetString()) end)
+            pcall(function() lvl = row("Level"):GetInt() end)
+            pcall(function() members = row("NumMembers"):GetInt() end)
+            pcall(function() invited = row("Invited"):GetInt() == 1 end)
+            pcall(function() rank = row("entryNum"):GetInt() end)
+            pcall(function() cancel = el("DoCancel"):GetInt() == 1 end)
+            if not tribe or tribe == "" then tribe = "this tribe" end
+            if name == "JoinButton" then
+                return (cancel and ("Cancel request to join " .. tribe) or ("Join " .. tribe)), true
+            end
+            local parts = { "Visit " .. tribe }
+            if invited then parts[#parts + 1] = "invitation" end
+            if top and rank then parts[#parts + 1] = "rank " .. rank end
+            if lvl then parts[#parts + 1] = "level " .. lvl end
+            if members and members > 0 then parts[#parts + 1] = members .. (members == 1 and " member" or " members") end
+            if not FRIENDLY.__tribeLogged then
+                FRIENDLY.__tribeLogged = true
+                a11y_log("[tribal] row labels in use")
+            end
+            return table.concat(parts, ", "), true
+        end
+    end
+    -- Tribal screen: picture-only page arrows, and the two bottom buttons
+    -- that switch to the Friends' and Random tabs.
+    if pn == "tribal" then
+        local PAGE = { PageLeft = "Previous page", PageRight = "Next page",
+                       PageBeginning = "First page", PageEnd = "Last page" }
+        if PAGE[name] then
+            local pg = comp(findNamed(p, "TitleFrame", 1), "PagesText")
+            local a, b = nil, nil
+            if pg then a, b = pg:match("(%d+)%s*/%s*(%d+)") end
+            return PAGE[name] .. (a and (", on page " .. a .. " of " .. b) or ""), true
+        end
+        if name == "JoinButton" then return "Join a friend's tribe", true end
+        if name == "JoinRandomButton" then return "Join a random tribe", true end
+    end
+    if name == "CreateButton" and pn == "hack2" then return "Create a tribe", true end
     return nil
 end
 
@@ -2002,6 +2047,26 @@ POPUP_READERS.popup_text_entry = function(popup)
         cur ~= "" and ("It says " .. cur) or "It's empty",
         friend and "Type or paste the code with Control V, then Tab to Send friend request"
             or "Type the text, then Tab to OK. Escape cancels" })
+end
+-- Tribal Island's TRIBAL screen: which tab is showing (tribal.xml activeTab:
+-- 0 Random, 1 Friends', 2 My, 3 Top) and the not-in-a-tribe / no-tribes notes.
+POPUP_READERS.tribal = function(popup)
+    local t = (elementName(popup) == "tribal") and popup or findNamed(popup, "tribal", 3) or popup
+    local TABS = { [0] = "RANDOM_TRIBES_TAB_LABEL", [1] = "TRIBES_TAB_LABEL",
+                   [2] = "TRIBES_MY_TAB_LABEL", [3] = "TRIBES_TOP_TAB_LABEL" }
+    local tab = nil
+    pcall(function()
+        local key = TABS[t("activeTab"):GetInt()]
+        if key then tab = cleanText(LOC(key)):gsub("%s+", " ") .. " tab" end
+    end)
+    local pg = nil
+    pcall(function() pg = findNamed(t, "TitleFrame", 1):C("PagesText")("text"):GetString() end)
+    local a, b = nil, nil
+    if pg then a, b = pg:match("(%d+)%s*/%s*(%d+)") end
+    a11y_log("[tribal] screen read, tab " .. tostring(tab))
+    return joinSentences({ "Tribal", tab,
+        shownText(t, "NotMemberLabel"), shownText(t, "NoTribesLabel"),
+        a and ("Page " .. a .. " of " .. b) or nil })
 end
 function menuState.nameEcho(root)
     local cur = menuState.nameEntryText(root)

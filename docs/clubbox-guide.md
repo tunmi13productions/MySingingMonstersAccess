@@ -1,6 +1,6 @@
 # The Clubbox
 
-**Note (December 2026):** the Clubbox is open again, with a new act, Albuquirky! featuring Alcordion. The steps below come from my first round, so if anything sounds different this time, let me know.
+Note (December 2026): the Clubbox is open again, with a new act, Albuquirky! featuring Alcordion. The steps below come from my first round, so if anything sounds different this time, let me know.
 
 The Clubbox is a limited-time event that comes back every so often. Club manager Autotuna (voiced by T-Pain) asks you to build up Hype for a band of monsters, called an Act, by turning in Clubbox Tickets. The more Hype you build, the more rewards you unlock: new performers, costumes, stage decorations, eggs and more. Each round lasts about 16 days.
 

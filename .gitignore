@@ -5,13 +5,14 @@
 !/.gitattributes
 !/README.md
 !/CHANGELOG.md
-!/tutorial.md
-!/getting-started.md
-!/breeding-guide.md
-!/clubbox-guide.md
-!/tips.md
 !/LICENSE
 !/.github/
+
+# Player guides. docs/ also holds local game-API notes, which stay out.
+!/docs/
+/docs/*
+!/docs/*.md
+/docs/game-api.md
 
 # Mod (Lua + manifest). The menu overrides are generated from each player's
 # own game files at install time, so data/ is never committed.

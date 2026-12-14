@@ -656,6 +656,18 @@ local function socialLabel(el, name)
     if sprite == "button_hide_hud" then return "Hide menus (view mode)", true end
     local p = parentOf(el)
     local pn = p and elementName(p)
+    -- ZAP list (underling_list.xml, template_underlingentry): one item per
+    -- statue, its ZapItButton. The row, its name and its timer only repeat it.
+    if FRIENDLY.__zapRow then
+        local zr = (name == "ZapItButton" or name == "InventoryButton") and p
+        if zr and FRIENDLY.__isZapRow(zr) then return FRIENDLY.__zapRow(zr, name == "InventoryButton"), true end
+        if pn == "HotelEntries" and name:find("^monster%d+$") and FRIENDLY.__isZapRow(el) then return "", true end
+        if (name == "NameFrame" or name == "TimeRemainingFrame") and p and FRIENDLY.__isZapRow(p) then return "", true end
+        if name:find("^tab%d+$") then
+            local t = FRIENDLY.__zapTab(el, p)
+            if t then return t, true end
+        end
+    end
     -- Hotel OCCUPANTS rows (monster0...): name first, then "level 10".
     if pn == "HotelEntries" and name:find("^monster%d+$") then
         local who = elementText(findNamed(el, "NameFrame", 1))
@@ -4805,6 +4817,58 @@ function FRIENDLY.__wublinStatus(uid)
         parts[#parts + 1] = durationText(left) .. " left"
     end
     return table.concat(parts, ", ")
+end
+
+-- The ZAP list (underling_list.xml): rows are template_underlingentry,
+-- with ID (the statue's monster id), expired and locked vars set by the
+-- game's own script (template_underlingEntry.lua). Only ask what that script
+-- asks: the statue lives on another island while this list is open.
+function FRIENDLY.__isZapRow(row)
+    local n = elementName(row)
+    return n ~= nil and n:find("^monster%d+$") ~= nil and findNamed(row, "ZapItButton", 1) ~= nil
+end
+
+function FRIENDLY.__zapRow(row, inventory)
+    local id, who, expired, locked = nil, nil, false, false
+    pcall(function() id = row("ID"):GetInt() end)
+    pcall(function() who = cleanText(row("ItemTitle"):GetString()) end)
+    if (not who or who == "") and id then pcall(function() who = cleanText(game.getMonsterName(id)) end) end
+    if not who or who == "" then who = "this statue" end
+    pcall(function() expired = row("expired"):GetInt() == 1 end)
+    pcall(function() locked = row("locked"):GetInt() == 1 end)
+    if inventory then return "Inventory for " .. who .. (expired and ", expired" or "") end
+    if expired then return who .. ", expired" end
+    if locked then return who .. ", locked" end
+    local parts = { "Zap into " .. who }
+    local have, total = 0, 0
+    pcall(function()
+        local eggs = game.getEggsInInactiveUnderlingMonster(id)
+        total = eggs:size()
+        for j = 0, total - 1 do
+            if eggs[j] == 1 or eggs[j] == true then have = have + 1 end
+        end
+    end)
+    if total > 0 then parts[#parts + 1] = have .. " of " .. total .. " eggs" end
+    local left = nil
+    pcall(function() left = tonumber(game.underlingTime(id)) end)
+    if left and left > 0 then parts[#parts + 1] = durationText(left) .. " left" end
+    if not FRIENDLY.__zapLogged then
+        FRIENDLY.__zapLogged = true
+        a11y_log("[zap] row id " .. tostring(id) .. ": " .. have .. "/" .. total .. ", left " .. tostring(left))
+    end
+    return table.concat(parts, ", ")
+end
+
+-- The ZAP list's island tabs (template_zapTab: ID = island, the list's
+-- filter var = the island showing).
+function FRIENDLY.__zapTab(el, p)
+    if not liveMenu("underling_list") then return nil end
+    local t = elementText(el)
+    if not t then return nil end
+    local id, filter = nil, nil
+    pcall(function() id = el("ID"):GetInt() end)
+    pcall(function() filter = p("filter"):GetInt() end)
+    return t .. " tab" .. ((id and id == filter) and ", showing" or "")
 end
 
 local function monsterStatus(uid)

@@ -2,6 +2,18 @@
 
 What changed in each version of My Singing Monsters Access, newest first. Changes that are done but not yet in a release are listed under Unreleased.
 
+## Unreleased
+
+### Added
+
+- A new guide, statue-islands-guide.md, covers Wublin, Celestial and Amber Island: how Zapping eggs into statues and Vessels works, what the mod says, and which parts are still untested.
+- A new page, statue-egg-lists.md, lists the eggs every Wublin, Celestial and Amber Vessel needs, with prices and time limits, so you can plan before you buy. The Wublin lists are checked against the game; the Celestial and Vessel lists aren't yet.
+
+### Improved
+
+- The ZAP list ("Select the Wublin you want to Zap this egg into") reads one item per statue, for example "Zap into Tezzla, 2 of 6 eggs, 47 hours left", plus "Inventory for Tezzla" and the island tabs. Before, it said "ZapIt", "EXPIRED" and a bare "Wublin".
+- The guides have moved into a docs folder, in the repository and in the zip. README.md and CHANGELOG.md stay where they were.
+
 ## 0.1.17-alpha - 2026-12-10
 
 ### Improved

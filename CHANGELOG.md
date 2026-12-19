@@ -2,7 +2,7 @@
 
 What changed in each version of My Singing Monsters Access, newest first. Changes that are done but not yet in a release are listed under Unreleased.
 
-## Unreleased
+## 0.1.18-alpha - 2026-12-19
 
 ### Added
 
@@ -11,7 +11,9 @@ What changed in each version of My Singing Monsters Access, newest first. Change
 
 ### Improved
 
-- The ZAP list ("Select the Wublin you want to Zap this egg into") reads one item per statue, for example "Zap into Tezzla, 2 of 6 eggs, 47 hours left", plus "Inventory for Tezzla" and the island tabs. Before, it said "ZapIt", "EXPIRED" and a bare "Wublin".
+- The ZAP list ("Select the Wublin you want to Zap this egg into") reads one item per statue, for example "Zap into Tezzla, 2 of 6 eggs, 47 hours left", plus "Inventory for Tezzla" and the island tabs. Before, it said "ZapIt", "EXPIRED" and a bare "Wublin". When you zap from the "You've bred..." screen, each statue also says how many of that egg it still needs, for example "1 T-Rox still needed".
+- The island's Tab list can be sorted. Buildings, Monsters, Decorations, and Trees and rocks each start with "Sort: last placed", and Enter on it switches every group to "left to right" (the order things stand on screen, which matches the stereo panning) and "name". Numbered names follow the order, so left to right gives Small Rock 1, 2, 3 from the left. Control+Shift+O lists them in the same order. Control+Right Bracket and Control+Left Bracket change the order from anywhere, and Control+Backslash hides or shows the Sort items. Both choices are saved, so they stay after a restart.
+- While moving something, the spot it's standing on now says "where it is now", both with the arrow keys and in the free-spot list (comma and period), so you can tell when a spot wouldn't move it at all. Enter there doesn't put it back down; it says, for example, "Deeva is already there. Press Escape if you are trying to cancel." If you changed its volume or size while moving it, Enter there places it as before, so the change is kept.
 - The guides have moved into a docs folder, in the repository and in the zip. README.md and CHANGELOG.md stay where they were.
 
 ## 0.1.17-alpha - 2026-12-10

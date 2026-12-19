@@ -107,6 +107,8 @@ The single-letter keys (A, W, X, M, O, I, C, T) do nothing while a text box is o
 | Control+Shift+Left and Right Arrow | Stereo width in small steps (0 to 5), for fine-tuning. |
 | Control+Shift+N | Number keys: cycle between "press once to hear, twice to act" (the default), "one press acts" and off. The choice is remembered. |
 | Left bracket and Right bracket | On the island: switch between groups (Buttons, Buildings, Monsters, Decorations, Trees and rocks). While placing an object: jump between nearby landmarks. |
+| Control+Left Bracket and Control+Right Bracket | Change the order of the island list: last placed, left to right, or by name. The same order is used in every group and in the O list, and it's saved. |
+| Control+Backslash | Hide or show the "Sort" item at the start of each island group. The order keys still work while it's hidden. |
 | Arrow keys | While placing an object: move the placing cursor one tile and hear the spot (free or blocked, what is nearby, Likes close by). Nothing moves in the game until you press Enter. |
 | Enter and Escape | While placing an object: Enter places it where the cursor is, Escape cancels. Tab says the spot again. |
 | Comma and Period | Previous and next item, like Shift+Tab and Tab. While placing an object, after a bracket: step through the free spots next to that object. In a text box they type as normal. |

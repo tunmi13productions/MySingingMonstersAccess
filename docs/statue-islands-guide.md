@@ -47,7 +47,7 @@ I've heard this on Wublin Island. Celestials and Vessels are asked the same way 
 2. When it says "Breeding Structure, breeding finished, egg ready" in Control+Shift+O, press Enter on it. A screen opens, for example "You've bred Bowgart", with the buttons Close, WAIT, SPEED UP and ZAP.
 3. Tab to ZAP and press Enter.
 4. A list opens: "Select the Wublin you want to Zap this egg into" (or Celestial, or Vessel).
-5. Tab through it. Each statue is one item, for example "Zap into Tezzla, 2 of 6 eggs, 47 hours left". Press Enter on the one you want.
+5. Tab through it. Each statue is one item, for example "Zap into Tezzla, 2 of 6 eggs, 1 T-Rox still needed, 47 hours left". The "still needed" part says how many of the egg I'm zapping that statue wants. Press Enter on the one you want.
 6. The first egg into a statue gets the time-limit warning above; answer Yes.
 
 Each statue also has "Inventory for Tezzla", which opens its egg list. A statue that ran out of time says "Tezzla, expired", and pressing Enter on it just tells you to go and reset it. If you have more than one of these islands, there's a tab for each, for example "Wublin tab, showing" and "Celestial tab".

@@ -77,7 +77,8 @@ enum { HK_HUD = 0, HK_NAV_NEXT, HK_NAV_PREV, HK_ACTIVATE, HK_MENU, HK_TUTORIAL, 
        HK_P_HUD, HK_P_WHATNOW, HK_P_MENU, HK_P_OBJECTS, HK_P_LOOKS, HK_P_CAMERA, HK_P_TUTSTEP, HK_LETTERS, HK_XP, HK_P_XP, HK_ADJ_DOWN, HK_ADJ_UP, HK_ADJ_MIN, HK_ADJ_MAX, HK_ADVICE, HK_P_ADVICE,
        HK_NUM_INSTANT, HK_NUM1, HK_NUM2, HK_NUM3, HK_NUM4, HK_NUM5, HK_NUM6, HK_NUM7, HK_NUM8, HK_NUM9, HK_NUM0,
        HK_SNUM1, HK_SNUM2, HK_SNUM3, HK_SNUM4, HK_SNUM5, HK_SNUM6, HK_SNUM7, HK_SNUM8, HK_SNUM9, HK_SNUM0,
-       HK_STEREO, HK_STEREO_DOWN, HK_STEREO_UP, HK_DESCRIBE, HK_P_DESCRIBE, HK_COUNT };
+       HK_STEREO, HK_STEREO_DOWN, HK_STEREO_UP, HK_DESCRIBE, HK_P_DESCRIBE,
+       HK_SORT_PREV, HK_SORT_NEXT, HK_SORT_HIDE, HK_COUNT };
 
 static const char *const g_hkLua[HK_COUNT] = {
     /* HK_HUD (Ctrl+Shift+A) */
@@ -159,6 +160,11 @@ static const char *const g_hkLua[HK_COUNT] = {
     /* HK_DESCRIBE (Ctrl+Shift+V) / HK_P_DESCRIBE (V) -- describe the island */
     "if type(a11y_describe)=='function' then a11y_describe() end",
     "if type(a11y_plainKey)=='function' then a11y_plainKey('describe') end",
+    /* HK_SORT_PREV / HK_SORT_NEXT (Ctrl+[ / Ctrl+]) -- island list order;
+       HK_SORT_HIDE (Ctrl+\\) -- hide or show the "Sort" Tab items */
+    "if type(a11y_sort)=='function' then a11y_sort(-1) end",
+    "if type(a11y_sort)=='function' then a11y_sort(1) end",
+    "if type(a11y_sort)=='function' then a11y_sort('hide') end",
 };
 
 /* Number keys 1..0: a11y_numKey(n, go). go = a second press of the same key
@@ -692,6 +698,9 @@ static unsigned __stdcall HotkeyProc(void *param)
         down[HK_ADVICE]    = ctrl && shift && KEY_DOWN('F');
         down[HK_DESCRIBE]  = ctrl && shift && KEY_DOWN('V');
         down[HK_ADJ_MAX]   = shift && !ctrl && KEY_DOWN(VK_END);
+        down[HK_SORT_PREV] = ctrl && !shift && KEY_DOWN(VK_OEM_4);
+        down[HK_SORT_NEXT] = ctrl && !shift && KEY_DOWN(VK_OEM_6);
+        down[HK_SORT_HIDE] = ctrl && !shift && KEY_DOWN(VK_OEM_5);
 
         for (i = 0; i < HK_COUNT; i++) {
             /* Keys that only move focus or the placing cursor (no game action):
@@ -864,6 +873,28 @@ static int JEODE_CALL j_a11y_speak(void *L)
     int interrupt = lua_toboolean(ls, 2);
     A11Y_Speak(text, interrupt);
     return 0;
+}
+
+/* a11y_setting(key [, value]): read or write [lists] key in settings.ini
+   (the mod's list choices, e.g. sort order). Returns the stored string or nil. */
+static int JEODE_CALL j_a11y_setting(void *L)
+{
+    lua_State *ls = (lua_State *)L;
+    const char *key = luaL_checkstring(ls, 1);
+    const char *val = lua_isstring(ls, 2) ? lua_tostring(ls, 2) : NULL;
+    char buf[64] = "";
+    const char *k;
+    for (k = key; *k; k++)
+        if (!((*k >= 'a' && *k <= 'z') || (*k >= '0' && *k <= '9') || *k == '_')) { lua_pushnil(ls); return 1; }
+    if (!g_settingsPath[0] || !key[0]) { lua_pushnil(ls); return 1; }
+    if (val) {
+        WritePrivateProfileStringA("lists", key, val, g_settingsPath);
+        lua_pushstring(ls, val);
+        return 1;
+    }
+    GetPrivateProfileStringA("lists", key, "", buf, sizeof buf, g_settingsPath);
+    if (buf[0]) lua_pushstring(ls, buf); else lua_pushnil(ls);
+    return 1;
 }
 
 /* a11y_silence() */
@@ -1606,6 +1637,7 @@ JEODE_EXPORT int JEODE_CALL jeode_native_init(const struct JeodeNativeAPI *api)
     api->register_global("a11y_move_tile", j_a11y_move_tile);
     api->register_global("a11y_set_move_tile", j_a11y_set_move_tile);
     api->register_global("a11y_update_version", j_a11y_update_version);
+    api->register_global("a11y_setting", j_a11y_setting);
     install_tutorial_popup_hook();
     install_pan_hook();
     resolve_tile_getters();

@@ -3688,7 +3688,12 @@ function POPUP_READERS.__eggResult(popup)
     return joinSentences({ head .. " " .. name, rest ~= "" and rest or nil })
 end
 POPUP_READERS.popup_hatch_monster = POPUP_READERS.__eggResult
-POPUP_READERS.popup_breed_egg = POPUP_READERS.__eggResult
+-- Its ZAP opens the zap list: remember which egg that is.
+POPUP_READERS.popup_breed_egg = function(popup)
+    local name = shownText(popup, "MonsterName")
+    if name then FRIENDLY.__zapEgg = { name = name, t = clock() } end
+    return POPUP_READERS.__eggResult(popup)
+end
 
 -- Memory game (FlipCardBase.lua / FlipCardEntry.lua): cardEntryN under Cards,
 -- each with a CharacterImage whose sprite is monster_portrait_random while
@@ -4849,6 +4854,37 @@ function FRIENDLY.__zapRow(row, inventory)
         end
     end)
     if total > 0 then parts[#parts + 1] = have .. " of " .. total .. " eggs" end
+    -- The egg being zapped (from the "You've bred..." screen): how many of
+    -- it this statue still needs.
+    local egg = FRIENDLY.__zapEgg
+    if egg and clock() - egg.t < 300 then
+        local want = (cleanText(egg.name) or ""):lower()
+        local need, got, n = 0, 0, 0
+        pcall(function()
+            local req = game.getRequiredUnderlingMonsterEggs(id)
+            local pos = game.getEggsInInactiveUnderlingMonster(id)
+            n = req:size()
+            for j = 0, n - 1 do
+                local raw, nm = nil, nil
+                pcall(function() raw = tostring(req[j]:strTitle()) end)
+                if raw and raw:find("^[%u%d_]+$") then pcall(function() nm = LOC(raw) end) end
+                nm = (cleanText(nm or raw or "") or ""):lower()
+                if nm == want then
+                    need = need + 1
+                    if pos[j] == 1 or pos[j] == true then got = got + 1 end
+                end
+            end
+        end)
+        if not FRIENDLY.__zapEggLogged then
+            FRIENDLY.__zapEggLogged = true
+            a11y_log("[zap] egg " .. tostring(egg.name) .. " in id " .. tostring(id) .. ": " .. n .. " required, this egg " .. got .. "/" .. need)
+        end
+        if need > got then
+            parts[#parts + 1] = (need - got) .. " " .. egg.name .. " still needed"
+        elseif need > 0 then
+            parts[#parts + 1] = "has all its " .. egg.name
+        end
+    end
     local left = nil
     pcall(function() left = tonumber(game.underlingTime(id)) end)
     if left and left > 0 then parts[#parts + 1] = durationText(left) .. " left" end
@@ -5181,6 +5217,10 @@ local function islandObjects()
         total[label] = (total[label] or 0) + 1
     end
     if #structs > 0 then FRIENDLY.__kindLogged = true end
+    -- The player's chosen order (the "Sort" item), before numbering, so
+    -- "Small Rock 1, 2, 3" follow it.
+    for i, st in ipairs(structs) do st.order, st.sid, st.name = i, st.id, st.label end
+    if FRIENDLY.__sortObjects then pcall(FRIENDLY.__sortObjects, structs) end
     for _, st in ipairs(structs) do
         if total[st.label] > 1 then
             nth[st.label] = (nth[st.label] or 0) + 1
@@ -5196,6 +5236,7 @@ local function islandObjects()
         end }
     end
     for _, st in ipairs(structs) do if st.rank == 0 then items[#items + 1] = st.item end end
+    local monItems = {}
     pcall(function()
         local mons = game.player():getActiveIsland():monsters()
         for i = 0, mons:size() - 1 do
@@ -5203,8 +5244,8 @@ local function islandObjects()
             local label = monsterLabel(uid)
             local species = nil
             pcall(function() species = LOC(game.getMonsterDataFromUniqueId(uid):name()) end)
-            items[#items + 1] = { withStatus(label, monsterStatus(uid)), name = label,
-                species = species and tostring(species) or nil, rank = 1,
+            monItems[#monItems + 1] = { withStatus(label, monsterStatus(uid)), name = label,
+                species = species and tostring(species) or nil, rank = 1, uid = uid, order = i,
                 live = function() return withStatus(label, monsterStatus(uid)) end, function()
                 vmenu.active = false
                 local ent = nil
@@ -5214,6 +5255,8 @@ local function islandObjects()
             end }
         end
     end)
+    if FRIENDLY.__sortObjects then pcall(FRIENDLY.__sortObjects, monItems) end
+    for _, m in ipairs(monItems) do items[#items + 1] = m end
     for rank = 2, 3 do
         for _, st in ipairs(structs) do if st.rank == rank then items[#items + 1] = st.item end end
     end
@@ -5379,6 +5422,66 @@ local function calibrate(dirX, dirY, gx, gy)
     end
 end
 
+-- Island list order, chosen with the "Sort" Tab item at the head of each
+-- group (one setting for all): the game's own order (last placed), left to
+-- right on screen (x + y, then top to bottom by y - x, as directionWords),
+-- or by name. Items carry uid (monster) or sid (structure). Saved in
+-- settings.ini [lists] (native a11y_setting): sort = the mode, sort_item =
+-- 0 when the Tab item is hidden (Ctrl+\). Ctrl+[ / Ctrl+] change the order.
+FRIENDLY.__objSort = { i = 1, modes = { "last placed", "left to right", "name" }, setting = resolve("a11y_setting") }
+pcall(function()
+    local s = FRIENDLY.__objSort
+    if type(s.setting) ~= "function" then return end
+    local m, item = s.setting("sort"), s.setting("sort_item")
+    for i, name in ipairs(s.modes) do if name == m then s.i = i end end
+    s.hidden = item == "0"
+    a11y_log("[sort] loaded: " .. s.modes[s.i] .. (s.hidden and ", item hidden" or ""))
+end)
+function FRIENDLY.__sortObjects(list)
+    local mode = FRIENDLY.__objSort.modes[FRIENDLY.__objSort.i]
+    if mode == "left to right" then
+        for _, m in ipairs(list) do
+            local ent = nil
+            if m.uid then pcall(function() ent = game.GetMonster(m.uid) end)
+            elseif m.sid then pcall(function() ent = game.GetStructure(m.sid) end) end
+            local x, y = entityTile(ent)
+            m.sx = x and screenSign.sx * (x + y) or nil
+            m.sy = x and screenSign.sy * (y - x) or nil
+        end
+        table.sort(list, function(a, b)
+            if (a.sx == nil) ~= (b.sx == nil) then return b.sx == nil end   -- no tile: last
+            if a.sx and a.sx ~= b.sx then return a.sx < b.sx end
+            if a.sy and a.sy ~= b.sy then return a.sy < b.sy end
+            return a.order < b.order
+        end)
+    elseif mode == "name" then
+        table.sort(list, function(a, b)
+            local na, nb = (a.name or ""):lower(), (b.name or ""):lower()
+            if na ~= nb then return na < nb end
+            return a.order < b.order
+        end)
+    end
+end
+function FRIENDLY.__sortLabel()
+    return "Sort: " .. FRIENDLY.__objSort.modes[FRIENDLY.__objSort.i]
+end
+-- dir 1 / -1: next / previous order; "hide": hide or show the Tab items.
+function FRIENDLY.__nextSort(dir)
+    local s = FRIENDLY.__objSort
+    if dir == "hide" then
+        s.hidden = not s.hidden
+        if type(s.setting) == "function" then pcall(s.setting, "sort_item", s.hidden and "0" or "1") end
+        a11y_log("[sort] item " .. (s.hidden and "hidden" or "shown"))
+        say(s.hidden and "Sort item hidden. Control+brackets still change the order." or "Sort item shown", true)
+        return
+    end
+    s.i = (s.i - 1 + (dir or 1)) % #s.modes + 1
+    FRIENDLY.__objCache = nil
+    if type(s.setting) == "function" then pcall(s.setting, "sort", s.modes[s.i]) end
+    a11y_log("[sort] island list by " .. s.modes[s.i])
+    say(FRIENDLY.__sortLabel(), true)
+end
+
 -- "right of X", "below X", "below and left of X".
 function FRIENDLY.__dirOf(dir, name)
     if dir == "above" or dir == "below" then return dir .. " " .. name end
@@ -5502,6 +5605,13 @@ local function whereText(cx, cy)
     return bestD .. " tiles " .. FRIENDLY.__dirOf(dir, best.name)
 end
 
+-- ", where it is now" when (x, y) is the placed object's spot before moving.
+function FRIENDLY.__originTag(x, y)
+    local o = menuState.origin
+    if o and placing() and o.x == x and o.y == y then return ", where it is now" end
+    return ""
+end
+
 local function spotText()
     -- Placing with the cursor (menuState.cursorMove): describe the cursor's
     -- tile, tested with the game's own check (menuState.freeAt).
@@ -5511,7 +5621,7 @@ local function spotText()
         local st = f == nil and "Spot unknown" or (f and "Free spot" or "Blocked")
         local wh = nil; pcall(function() wh = whereText(c.x, c.y) end)
         local lk = nil; pcall(function() lk = FRIENDLY.__likesNear(menuState.lastWhere) end)
-        return joinSentences({ wh and (st .. ", " .. wh) or st, lk })
+        return joinSentences({ (wh and (st .. ", " .. wh) or st) .. FRIENDLY.__originTag(c.x, c.y), lk })
     end
     local ok, p = pcall(function() return game.isSelectedObjectPlaceable() end)
     local status = not ok and "Spot unknown" or (p and "Free spot" or "Blocked")
@@ -5579,7 +5689,20 @@ local function watchPlacing()
         a11y_log("[place] placing, context=" .. barContext())
         placeAt.t = -100                 -- new placement: centre the camera on first move
         menuState.cur = nil
+        menuState.origin = nil
+        menuState.adjusted = nil
         later(0.3, function()
+            local spot = spotText()
+            -- Its spot before moving: the cursor starts there, and spots on
+            -- it say "where it is now" (FRIENDLY.__originTag).
+            if placing() and not menuState.cur then
+                local ox, oy = selectedTile()
+                if ox then
+                    menuState.origin = { x = ox, y = oy }
+                    menuState.cur = { x = ox, y = oy, h = false, v = false }
+                    a11y_log("[place] origin " .. ox .. "," .. oy)
+                end
+            end
             if menuState.checkingIn and clock() - menuState.checkingIn < 3 then return end
             -- The game's side sliders while moving: a monster's volume
             -- (volume_popup) or a decoration's size (scale_popup).
@@ -5589,11 +5712,11 @@ local function watchPlacing()
             elseif liveMenu("scale_popup") then
                 extra = " Shift+Comma and Shift+Period change its size."
             end
-            say("Placing " .. (selectedName() or "object") .. ". " .. spotText()
+            say("Placing " .. (selectedName() or "object") .. ". " .. spot
                 .. ". Arrow keys move it, Enter places it, Escape cancels." .. extra, false)
         end)
     end
-    if not now and wasPlacing then menuState.cur = nil end
+    if not now and wasPlacing then menuState.cur = nil; menuState.origin = nil end
     wasPlacing = now
 end
 contextbarHook = watchPlacing
@@ -5784,7 +5907,7 @@ do
             poi.suffix = nil
             local pre = poi.prefix or ""
             poi.prefix = nil
-            say(pre .. "Free spot, " .. relation(target) .. likesTail() .. tl, true)
+            say(pre .. "Free spot, " .. relation(target) .. FRIENDLY.__originTag(sp.x, sp.y) .. likesTail() .. tl, true)
             return
         end
         moveTo(gen, sp.x, sp.y, MOVE_TRIES, function(reached)
@@ -5926,6 +6049,15 @@ end
 function menuState.placeHere()
     local c = menuState.cur
     if not c then confirmPlacement() return end
+    -- Its own spot: nothing would move, so don't place (unless its volume or
+    -- size changed, which only sticks when it's put down).
+    local o = menuState.origin
+    if o and o.x == c.x and o.y == c.y and not menuState.adjusted then
+        local who = selectedName() or "It"
+        who = who:match("^([^,]+)") or who
+        say(who .. " is already there. Press Escape if you are trying to cancel.", true)
+        return
+    end
     local f = menuState.freeAt and menuState.freeAt(c.x, c.y)
     if f == false then say("Blocked here. Move with the arrow keys first.", true) return end
     local tx, ty = c.x, c.y
@@ -5937,9 +6069,17 @@ function menuState.placeHere()
         if wrote and lx == tx and ly == ty then
             a11y_log("[place] direct tile write held at " .. tx .. "," .. ty)
             menuState.cur = nil
+            -- Placing deselects it: remember which one, to look it up after.
+            local key = selectionKey()
             confirmPlacement()
             later(0.5, function()
-                local ex, ey = entityTile(selectedObject())
+                local ent = nil
+                pcall(function()
+                    local kind, num = key:match("^(%a)(.+)$")
+                    if kind == "m" then ent = game.GetMonster(tonumber(num) or num)
+                    elseif kind == "s" then ent = game.GetStructure(tonumber(num) or num) end
+                end)
+                local ex, ey = entityTile(ent or selectedObject())
                 a11y_log("[place] after placing, object tile " .. tostring(ex) .. "," .. tostring(ey)
                     .. " (wanted " .. tx .. "," .. ty .. ")")
             end)
@@ -6062,7 +6202,16 @@ local function navContext()
             cache = { t = clock(), list = islandObjects() }
             FRIENDLY.__objCache = cache
         end
-        for _, o in ipairs(cache.list) do virtual[#virtual + 1] = { o[1], o[2], group = OBJECT_GROUPS[o.rank] } end
+        -- "Sort: last placed" heads each group but Clearing (one setting for
+        -- all); Enter changes it. Not on a friend's island (not sorted there).
+        local sortAdded, visiting = {}, FRIENDLY.__visiting()
+        for _, o in ipairs(cache.list) do
+            if o.rank and o.rank < 4 and not sortAdded[o.rank] and not visiting and not FRIENDLY.__objSort.hidden then
+                sortAdded[o.rank] = true
+                virtual[#virtual + 1] = { FRIENDLY.__sortLabel(), function() FRIENDLY.__nextSort(1) end, group = OBJECT_GROUPS[o.rank] }
+            end
+            virtual[#virtual + 1] = { o[1], o[2], group = OBJECT_GROUPS[o.rank] }
+        end
         return roots, "island", virtual
     end
     -- A real popup is open. Reconcile the stack with the live top name in case a
@@ -8056,6 +8205,8 @@ function FRIENDLY.__adjust(dir)
         for _, k in ipairs(FRIENDLY.__sliderKinds) do
             if liveMenu(k.screen) then kind = k break end
         end
+        -- Volume or size changed while moving: Enter on its own spot places it.
+        if kind and kind.screen ~= "warp_popup" then menuState.adjusted = true end
     end
     if not kind then say("Nothing to adjust here", true) return end
     local v = kind.get()
@@ -8073,6 +8224,8 @@ function FRIENDLY.__adjust(dir)
 end
     jeode.registerGlobal("a11y_camera", FRIENDLY.__keyGuard(nav.cameraKey))
     jeode.registerGlobal("a11y_adjust", FRIENDLY.__keyGuard(function(dir) FRIENDLY.__adjust(dir) end))
+    -- Ctrl+[ / Ctrl+] / Ctrl+\: island list order, and hiding its Tab items.
+    jeode.registerGlobal("a11y_sort", FRIENDLY.__keyGuard(function(dir) FRIENDLY.__nextSort(dir) end))
     -- F (fallback Control+Shift+F): advice for your island. How many trees
     -- and rocks are in the way, the cheapest one to clear (by its name in the
     -- Trees and rocks list, e.g. "Small Rock 3", with Tab focus moved onto it
